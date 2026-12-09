@@ -29,6 +29,10 @@ textarea{min-height:70px;resize:vertical}label{font-size:12.5px;color:var(--mu);
 .who{font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--red);color:#fff;padding:9px 16px;border-radius:9px;display:none;z-index:9}
 @media print{header .who,.up,.row,input#q{display:none}}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--bd);border-top:4px solid var(--red);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:28px;line-height:1.1;color:var(--red)}.stat span{font-size:12.5px;color:var(--mu)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.chips span{background:var(--card);border:1px solid var(--bd);border-radius:99px;padding:3px 11px;font-size:12.5px}.chips b{color:var(--red)}
 </style></head><body>
 <header><img src="logo.png" alt="AM/NS India"><div class="t">Work Permit Register</div><div class="who" id="who"></div></header>
 <div class="wrap" id="app"></div><div id="toast"></div>
@@ -38,17 +42,17 @@ textarea{min-height:70px;resize:vertical}label{font-size:12.5px;color:var(--mu);
 <script>
 /* ===== STEP 1: PASTE YOUR FIREBASE CONFIG HERE (see README.md) ===== */
 const firebaseConfig={
-  apiKey:"PASTE_API_KEY",
-  authDomain:"PASTE_PROJECT_ID.firebaseapp.com",
-  projectId:"PASTE_PROJECT_ID",
-  appId:"PASTE_APP_ID"
+  apiKey:"AIzaSyA_7VnYaXaxA6DV7Fpi8QGUuerGtgItERs",
+  authDomain:"amns-permit.firebaseapp.com",
+  projectId:"amns-permit",
+  appId:"1:871906012449:web:697b06eb7489a51f2fe260"
 };
 /* =================================================================== */
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let me=null,perms=null,unsub=null,mode='login',q='',busy=false;
+let editId=null,me=null,perms=null,unsub=null,mode='login',q='',busy=false;
 const nrm=s=>String(s||'').trim().toUpperCase();
 const mail=id=>id.toLowerCase()+'@amns-permit.com';
 const g=id=>((document.getElementById(id)||{}).value||'').trim();
@@ -68,7 +72,7 @@ function authView(){
   <div class="f"><label>Password</label><input id="a_pw" type="password" autocomplete="${su?'new-password':'current-password'}"></div>
   ${su?'<div class="f"><label>Confirm password</label><input id="a_pw2" type="password" autocomplete="new-password"></div>':''}
   <button class="btn" style="width:100%" id="go">${su?'Create account':'Login'}</button><div class="msg" id="msg"></div>
-  <div class="mu">${su?'One person, one ID. New accounts are Employee (view only). Authoriser rights are given by the administrator.':'New here? Choose “Create account”.'}</div></div>`;
+  <div class="mu">${su?'':'New here? Choose “Create account”.'}</div></div>`;
   $('#go').onclick=su?signup:login;
   $('#app').querySelectorAll('input').forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter')$('#go').click()}))}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b){mode=b.dataset.m;authView()}});
@@ -80,7 +84,7 @@ async function signup(){
   if(pw!==pw2)return msg('Passwords do not match');
   msg('Creating…');busy=true;
   try{const c=await auth.createUserWithEmailAndPassword(mail(id),pw);
-    await db.collection('users').doc(c.user.uid).set({empId:id,name,role:'Employee',created:new Date().toISOString()});
+    await db.collection('users').doc(c.user.uid).set({empId:id,name,created:new Date().toISOString()});
     busy=false;await enter(c.user);toast('Account created')}
   catch(e){busy=false;msg(errText(e))}}
 async function login(){
@@ -91,44 +95,59 @@ function logout(){auth.signOut()}
 async function enter(u){
   try{const s=await db.collection('users').doc(u.uid).get();
     if(!s.exists){await auth.signOut();return}
-    const d=s.data();me={uid:u.uid,id:d.empId,name:d.name,role:d.role};
+    const d=s.data();me={uid:u.uid,id:d.empId,name:d.name};
     if(unsub)unsub();perms=null;view.ready=false;
     unsub=db.collection('permits').orderBy('at','desc').onSnapshot(r=>{perms=r.docs.map(x=>x.data());view()},e=>{perms=[];view();toast('Cannot load permits')});
     view()}catch(e){toast(errText(e))}}
 auth.onAuthStateChanged(u=>{if(busy)return;if(u)enter(u);else{if(unsub)unsub();me=null;authView()}});
 const T=['Hot work','Cold work','Confined space','Work at height','Electrical','Excavation','Other'];
-function form(){const d=new Date().toISOString().slice(0,10);
-  const f=(i,l,t,v)=>`<div><label>${l}</label><input id="p_${i}" type="${t||'text'}" value="${esc(v||'')}"></div>`;
-  return `<div class="card up"><h2>Upload authorised permit</h2><div class="g">
-  ${f('no','Permit no.')}<div><label>Permit type</label><select id="p_type">${T.map(t=>`<option>${t}</option>`).join('')}</select></div>
+function form(p){const ed=!!p;p=p||{};const d=new Date().toISOString().slice(0,10);
+  const f=(i,l,t,v,ro)=>`<div><label>${l}</label><input id="p_${i}" type="${t||'text'}" value="${esc(p[i]!==undefined?p[i]:(v||''))}" ${ro?'readonly':''}></div>`;
+  return `<div class="card up"><h2>${ed?'Update permit '+esc(p.no):'Upload permit'}</h2><div class="g">
+  ${f('no','Permit no.','text','',ed)}<div><label>Permit type</label><select id="p_type">${T.map(t=>`<option ${p.type===t?'selected':''}>${t}</option>`).join('')}</select></div>
   ${f('date','Date','date',d)}${f('from','Valid from','time')}${f('to','Valid to','time')}${f('applicant','Applicant')}${f('holder','Permit holder')}${f('authoriser','Authoriser','text',me.name)}
-  <div class="full"><label>Location / equipment</label><input id="p_location"></div>
-  <div class="full"><label>Work description</label><textarea id="p_desc"></textarea></div>
-  <div class="full"><label>Hazards identified</label><textarea id="p_hazards"></textarea></div>
-  <div class="full"><label>Controls</label><textarea id="p_controls"></textarea></div></div>
-  <div class="row"><button class="btn" id="up">Upload permit</button><span class="mu">Once uploaded, everyone can view it but nobody can edit it.</span></div></div>`}
-function card(p){const mine=me.role==='Authoriser'&&p.byUid===me.uid;
-  return `<div class="card"><div class="hd"><div class="no">${esc(p.no)} · ${esc(p.type)}</div><span class="badge">Authorised</span></div>
+  <div class="full"><label>Location / equipment</label><input id="p_location" value="${esc(p.location||'')}"></div>
+  <div class="full"><label>Work description</label><textarea id="p_desc">${esc(p.desc||'')}</textarea></div>
+  <div class="full"><label>Hazards identified</label><textarea id="p_hazards">${esc(p.hazards||'')}</textarea></div>
+  <div class="full"><label>Controls</label><textarea id="p_controls">${esc(p.controls||'')}</textarea></div></div>
+  <div class="row"><button class="btn" id="up">${ed?'Save changes':'Upload permit'}</button>${ed?'<button class="btn gh" id="cx">Cancel</button>':''}<span class="mu">Everyone can see your permits. Only you can edit or delete them.</span></div></div>`}
+function card(p){const mine=p.byUid===me.uid;
+  return `<div class="card"><div class="hd"><div class="no">${esc(p.no)} · ${esc(p.type)}</div><span class="badge">${mine?'My permit':'Permit'}</span></div>
   <div class="kv"><div><b>Date</b>${esc(p.date)}</div><div><b>Valid</b>${esc(p.from)} – ${esc(p.to)}</div><div><b>Applicant</b>${esc(p.applicant)}</div><div><b>Permit holder</b>${esc(p.holder)}</div><div><b>Authoriser</b>${esc(p.authoriser)}</div><div><b>Location</b>${esc(p.location)}</div></div>
   <div class="blk"><b>Work description</b>${esc(p.desc)}</div><div class="blk"><b>Hazards identified</b>${esc(p.hazards)}</div><div class="blk"><b>Controls</b>${esc(p.controls)}</div>
-  <div class="mu">Uploaded by ${esc(p.byName)} (${esc(p.byId)}) on ${esc(new Date(p.at).toLocaleString())}</div>
-  ${mine?`<div class="row"><button class="btn gh sm" data-del="${esc(p.id)}">Delete my upload</button></div>`:''}</div>`}
+  <div class="mu">Uploaded by ${esc(p.byName)} (${esc(p.byId)}) on ${esc(new Date(p.at).toLocaleString())}${p.updatedAt?' · Edited '+esc(new Date(p.updatedAt).toLocaleString()):''}</div>
+  ${mine?`<div class="row"><button class="btn sm" data-edit="${esc(p.id)}">Edit</button><button class="btn gh sm" data-del="${esc(p.id)}">Delete</button></div>`:''}</div>`}
+function overview(){
+  const all=perms||[],d=new Date(),ld=new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10),hm=d.toTimeString().slice(0,5);
+  const today=all.filter(p=>p.date===ld);
+  const active=today.filter(p=>p.from<=p.to?(p.from<=hm&&hm<=p.to):(hm>=p.from||hm<=p.to));
+  const up=all.filter(p=>p.date>ld).length,mineN=all.filter(p=>p.byUid===me.uid).length,ty={};
+  all.forEach(p=>ty[p.type]=(ty[p.type]||0)+1);
+  const S=(n,l)=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`;
+  return `<div class="stats">${S(all.length,'Total permits')}${S(today.length,'Permits today')}${S(active.length,'Active right now')}${S(up,'Upcoming')}${S(mineN,'My permits')}</div>`+
+  (all.length?`<div class="chips">${Object.keys(ty).sort().map(k=>`<span>${esc(k)}: <b>${ty[k]}</b></span>`).join('')}</div>`:'')}
 function view(){
   if(!me)return;
-  $('#who').innerHTML=`<span><b>${esc(me.name)}</b> · ${esc(me.id)} · ${esc(me.role)}</span><button class="btn gh sm" id="lo">Logout</button>`;$('#lo').onclick=logout;
+  $('#who').innerHTML=`<span><b>${esc(me.name)}</b> · ${esc(me.id)}</span><button class="btn gh sm" id="lo">Logout</button>`;$('#lo').onclick=logout;
   let list=(perms||[]).slice();const s=q.toLowerCase();
   if(s)list=list.filter(p=>[p.no,p.type,p.applicant,p.holder,p.authoriser,p.location,p.desc].join(' ').toLowerCase().includes(s));
   if(!view.ready||!document.getElementById('list')){
-    $('#app').innerHTML=(me.role==='Authoriser'?form():'')+`<div class="card"><h2>Authorised permits</h2><input id="q" placeholder="Search by permit no., name, location, work…" value="${esc(q)}"><div class="mu" style="margin-top:6px">View only. Permits cannot be edited.</div></div><div id="list"></div>`;
+    $('#app').innerHTML=form(editId?(perms||[]).find(x=>x.id===editId):null)+`<div id="ov"></div><div class="card"><h2>All permits</h2><input id="q" placeholder="Search by permit no., name, location, work…" value="${esc(q)}"><div class="mu" style="margin-top:6px">You can view every permit. You can edit or delete only the ones you uploaded.</div></div><div id="list"></div>`;
     view.ready=true;$('#q').oninput=e=>{q=e.target.value;view()};const u=$('#up');if(u)u.onclick=upload}
+  $('#ov').innerHTML=perms===null?'':overview();
   $('#list').innerHTML=perms===null?'<div class="mu">Loading…</div>':(list.map(card).join('')||'<div class="mu">No permits found.</div>');
   $('#list').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>del(b))}
 async function upload(){
   const k=['no','type','date','from','to','applicant','holder','authoriser','location','desc','hazards','controls'],d={};k.forEach(x=>d[x]=g('p_'+x));
   const miss=k.filter(x=>!d[x]);if(miss.length)return toast('Fill all fields (missing: '+miss.join(', ')+')');
-  d.id=d.no.replace(/[^A-Za-z0-9_-]/g,'-');Object.assign(d,{byUid:me.uid,byId:me.id,byName:me.name,at:new Date().toISOString()});
-  try{await db.collection('permits').doc(d.id).set(d);toast('Permit uploaded');view.ready=false;view()}
-  catch(e){toast('Upload failed – permit number may already exist, or you are not an authoriser')}}
+  const now=new Date().toISOString();
+  if(editId){const o=(perms||[]).find(x=>x.id===editId);if(!o||o.byUid!==me.uid)return toast('You can edit only your own permits');
+    Object.assign(d,{id:o.id,no:o.no,byUid:o.byUid,byId:o.byId,byName:o.byName,at:o.at,updatedAt:now})}
+  else{d.id=d.no.replace(/[^A-Za-z0-9_-]/g,'-');Object.assign(d,{byUid:me.uid,byId:me.id,byName:me.name,at:now})}
+  try{await db.collection('permits').doc(d.id).set(d);toast(editId?'Permit updated':'Permit uploaded');editId=null;view.ready=false;view()}
+  catch(e){toast(editId?'Update failed':'Upload failed – this permit number may already exist')}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b){editId=b.dataset.edit;view.ready=false;view();window.scrollTo(0,0)}
+  if(e.target.id==='cx'){editId=null;view.ready=false;view()}});
 async function del(b){if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Click again to confirm delete';return}
   try{await db.collection('permits').doc(b.dataset.del).delete();toast('Deleted')}catch(e){toast('Delete failed')}}
 </script></body></html>
