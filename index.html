@@ -56,32 +56,31 @@ th{background:var(--red);color:#fff;font-weight:600}tfoot td{font-weight:800}
 
 <div class="mod" id="m_form"><div class="box" style="max-width:700px"><h2>Submit new permit</h2><div class="g" id="fg"></div>
 <div class="row" style="margin-top:12px"><button class="btn" id="sub">Submit permit</button><button class="btn gh" data-x="m_form">Cancel</button></div></div></div>
+<div class="mod" id="m_dep"><div class="box" style="max-width:780px"><div class="hd" style="align-items:center"><h2 id="dt" style="margin:0"></h2><button class="btn gh sm" data-x="m_dep">Close</button></div><div class="row" style="margin:10px 0"><button class="btn sm" data-s="">All</button><button class="btn gh sm" data-s="Open">Open</button><button class="btn gh sm" data-s="Closed">Closed</button></div><div id="dl"></div></div></div>
 <div id="toast"></div>
 
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-const firebaseConfig={apiKey:"AIzaSyA_7VnYaXaxA6DV7Fpi8QGUuerGtgItERs",authDomain:"amns-permit.firebaseapp.com",projectId:"amns-permit",appId:"1:871906012449:web:697b06eb7489a51f2fe260"};
+/* PASTE the Power Automate HTTP POST URL between the quotes */
+const API='PASTE_YOUR_FLOW_URL_HERE';
 const DEPT=['CCL','CGL','CRM','ARP','PICKLING','ADMIN','LOGISTIC','SAFETY','UTILITY'];
 const TYPES=['Hot work','Cold work','Confined space','Work at height','Electrical','Excavation','Other'];
-let auth,db,me=null,perms=null,mode='login',busy=false;
-try{firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();
- try{db.settings({experimentalAutoDetectLongPolling:true,merge:true})}catch(e){}}catch(e){}
+let curDept=null,curSt='',me=null,perms=null,mode='login';
+try{me=JSON.parse(localStorage.getItem('amns_me')||'null')}catch(e){}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const g=id=>(document.getElementById(id).value||'').trim();
-const mail=id=>id.toLowerCase()+'@amns-permit.com';
 const isOpen=p=>p.status!=='Closed';
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2800)}
-function errText(e){const c=e.code||'';
- if(c==='auth/email-already-in-use')return 'This employee ID already has an account';
- if(c==='auth/weak-password')return 'Password must be at least 6 characters';
- if(['auth/wrong-password','auth/invalid-credential','auth/user-not-found','auth/invalid-login-credentials'].includes(c))return 'Incorrect ID or password';
- return 'Error: '+(e.message||c)}
+async function call(o){
+ if(API.startsWith('PASTE'))throw new Error('Flow URL not set in index.html');
+ const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(o)});
+ if(!r.ok)throw new Error('Server '+r.status);return r.json()}
+async function hsh(id,pw){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('amns:'+id+':'+pw));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function save(){try{me?localStorage.setItem('amns_me',JSON.stringify(me)):localStorage.removeItem('amns_me')}catch(e){}}
 function show(id,on){$('#'+id).classList.toggle('on',on)}
-document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>show(b.dataset.x,false));
+document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{show(b.dataset.x,false);if(b.dataset.x==='m_dep')curDept=null});
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{curSt=b.dataset.s;fillDept()});
 function setMode(m){mode=m;const su=m==='signup';$('#fn').style.display=$('#fc').style.display=su?'block':'none';
  $('#t_in').classList.toggle('on',!su);$('#t_up').classList.toggle('on',su);$('#go').textContent=su?'Create account':'Sign in';$('#msg').textContent=''}
 $('#t_in').onclick=()=>setMode('login');$('#t_up').onclick=()=>setMode('signup');
@@ -90,20 +89,20 @@ $('#go').onclick=async()=>{
  const id=g('a_id').toUpperCase(),pw=$('#a_pw').value,m=$('#msg');
  if(!id||!pw)return m.textContent='Enter employee ID and password';
  if(!/^[A-Z0-9._-]{3,20}$/.test(id))return m.textContent='ID must be 3–20 letters, numbers, . _ -';
- m.textContent='Please wait…';
- try{
-  if(mode==='signup'){const name=g('a_name');
-   if(!name)return m.textContent='Enter your full name';
-   if(pw.length<6)return m.textContent='Password must be at least 6 characters';
-   if(pw!==$('#a_pw2').value)return m.textContent='Passwords do not match';
-   busy=true;const c=await auth.createUserWithEmailAndPassword(mail(id),pw);
-   await c.user.updateProfile({displayName:name}).catch(()=>{});busy=false;setUser(c.user,name);toast('Account created')}
-  else await auth.signInWithEmailAndPassword(mail(id),pw);
-  show('m_auth',false)}catch(e){busy=false;m.textContent=errText(e)}};
-function setUser(u,nm){me=u?{uid:u.uid,id:(u.email||'').split('@')[0].toUpperCase(),name:nm||u.displayName||(u.email||'').split('@')[0].toUpperCase()}:null;head();render()}
+ let name='';
+ if(mode==='signup'){name=g('a_name').replace(/["\\]/g,'');
+  if(!name)return m.textContent='Enter your full name';
+  if(pw.length<6)return m.textContent='Password must be at least 6 characters';
+  if(pw!==$('#a_pw2').value)return m.textContent='Passwords do not match'}
+ m.textContent='Please wait… (can take a few seconds)';$('#go').disabled=true;
+ try{const h=await hsh(id,pw);
+  const r=await call(mode==='signup'?{action:'signup',id,name,hash:h}:{action:'login',id,hash:h});
+  if(r.ok){me={id,name:r.name||name,h};save();head();render();show('m_auth',false);toast(mode==='signup'?'Account created':'Logged in')}
+  else m.textContent=r.msg||'Failed'}
+ catch(e){m.textContent='Cannot reach server: '+e.message}
+ $('#go').disabled=false};
 function head(){$('#who').innerHTML=me?`<span><b>${esc(me.name)}</b> · ${esc(me.id)}</span><button class="btn gh sm" id="lo">Logout</button>`:'<button class="btn sm" id="li">Login</button>';
- if(me)$('#lo').onclick=()=>auth.signOut();else $('#li').onclick=openAuth}
-if(auth)auth.onAuthStateChanged(u=>{if(!busy)setUser(u)});
+ if(me)$('#lo').onclick=()=>{me=null;save();head();render()};else $('#li').onclick=openAuth}
 $('#new').onclick=()=>{if(!me){openAuth();toast('Please login to submit a permit');return}
  const d=new Date().toISOString().slice(0,10);
  const f=(i,l,t,v)=>`<div><label>${l}</label><input id="p_${i}" type="${t||'text'}" value="${esc(v||'')}"></div>`;
@@ -114,38 +113,47 @@ $('#new').onclick=()=>{if(!me){openAuth();toast('Please login to submit a permit
 $('#sub').onclick=async()=>{
  if(!me)return;const k=['no','dept','type','date','from','to','applicant','holder','authoriser','location','desc','hazards','controls'],d={};
  k.forEach(x=>d[x]=g('p_'+x));const miss=k.filter(x=>!d[x]);if(miss.length)return toast('Fill all fields: '+miss.join(', '));
- d.id=d.no.replace(/[^A-Za-z0-9_-]/g,'-');Object.assign(d,{status:'Open',byUid:me.uid,byId:me.id,byName:me.name,at:new Date().toISOString()});
- try{await db.collection('permits').doc(d.id).set(d);show('m_form',false);toast('Permit submitted')}
- catch(e){toast('Failed – permit number may already exist')}};
+ d.no=d.no.replace(/[^A-Za-z0-9_-]/g,'-');
+ if((perms||[]).some(p=>p.no===d.no))return toast('This permit number already exists');
+ const P={PermitNo:d.no,Dept:d.dept,Type:d.type,Date:d.date,From:d.from,To:d.to,Applicant:d.applicant,Holder:d.holder,Authoriser:d.authoriser,Location:d.location,Desc:d.desc,Hazards:d.hazards,Controls:d.controls};
+ $('#sub').disabled=true;$('#sub').textContent='Submitting…';
+ try{const r=await call({action:'submit',id:me.id,hash:me.h,permit:P});
+  if(r.ok){show('m_form',false);toast('Permit submitted');await load()}else toast(r.msg||'Not allowed – login again')}
+ catch(e){toast('Cannot reach server')}
+ $('#sub').disabled=false;$('#sub').textContent='Submit permit'};
+const norm=r=>({id:r.PermitNo,no:r.PermitNo,dept:r.Dept,type:r.Type,status:r.Status,date:r.Date,from:r.From,to:r.To,applicant:r.Applicant,holder:r.Holder,authoriser:r.Authoriser,location:r.Location,desc:r.Desc,hazards:r.Hazards,controls:r.Controls,byId:r.ById,byName:r.ByName,at:r.At,closedAt:r.ClosedAt});
+async function load(){
+ try{const r=await call({action:'list'});perms=(r.permits||[]).filter(x=>x.PermitNo).map(norm).sort((a,b)=>String(b.at).localeCompare(String(a.at)));$('#live').textContent='● Updated '+new Date().toLocaleTimeString()}
+ catch(e){if(perms===null)perms=[];$('#live').textContent='Cannot reach server – '+e.message}
+ render()}
 function render(){
  const all=perms||[],today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
  const op=all.filter(isOpen).length,S=(n,l)=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`;
  $('#ov').innerHTML=perms===null?'':`<div class="stats">${S(all.length,'Total permits')}${S(op,'Open (live)')}${S(all.length-op,'Closed')}${S(all.filter(p=>p.date===today).length,'Submitted for today')}</div>`;
  const ds=[...new Set([...DEPT,...all.map(p=>p.dept).filter(Boolean)])];
  $('#dep').innerHTML=`<div class="tiles">${ds.map(d=>{const a=all.filter(p=>p.dept===d),o=a.filter(isOpen).length;return `<div class="tile" data-d="${esc(d)}"><h3>${esc(d)}</h3><div class="n"><div class="op"><b>${o}</b>Open</div><div class="cl"><b>${a.length-o}</b>Closed</div></div><div class="mu">Total ${a.length}</div></div>`}).join('')}</div>`;
- document.querySelectorAll('.tile').forEach(t=>t.onclick=()=>{$('#fd').value=t.dataset.d;render();$('#q').scrollIntoView({behavior:'smooth'})});
+ document.querySelectorAll('.tile').forEach(t=>t.onclick=()=>{curDept=t.dataset.d;curSt='';fillDept();show('m_dep',true)});
  const fd=$('#fd'),cur=fd.value;fd.innerHTML='<option value="">All departments</option>'+ds.map(d=>`<option ${d===cur?'selected':''}>${esc(d)}</option>`).join('');
  const s=$('#q').value.toLowerCase(),st=$('#fs').value,dp=fd.value;
  const l=all.filter(p=>(!st||(st==='Open')===isOpen(p))&&(!dp||p.dept===dp)&&(!s||[p.no,p.type,p.dept,p.applicant,p.holder,p.location,p.desc].join(' ').toLowerCase().includes(s)));
  $('#list').innerHTML=perms===null?'<div class="mu">Loading…</div>':l.map(card).join('')||'<div class="mu">No permits found.</div>';
- document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>act(b,'close'));
- document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>act(b,'del'))}
-function card(p){const mine=me&&p.byUid===me.uid,o=isOpen(p);
+ bindActs();fillDept()}
+function bindActs(){document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>act(b))}
+function fillDept(){if(!curDept)return;const a=(perms||[]).filter(p=>p.dept===curDept),l=a.filter(p=>!curSt||(curSt==='Open')===isOpen(p)),o=a.filter(isOpen).length;
+ $('#dt').textContent=curDept+' — '+o+' open · '+(a.length-o)+' closed';
+ $('#dl').innerHTML=l.map(card).join('')||'<div class="mu">No permits.</div>';bindActs()}
+function card(p){const mine=me&&p.byId===me.id,o=isOpen(p);
  return `<div class="card"><div class="hd"><div class="no">${esc(p.no)} · ${esc(p.type)}</div><span class="badge ${o?'o':''}">${o?'OPEN':'CLOSED'}</span></div>
  <div class="kv"><div><b>Department</b>${esc(p.dept)}</div><div><b>Date</b>${esc(p.date)}</div><div><b>Valid</b>${esc(p.from)} – ${esc(p.to)}</div><div><b>Applicant</b>${esc(p.applicant)}</div><div><b>Permit holder</b>${esc(p.holder)}</div><div><b>Authoriser</b>${esc(p.authoriser)}</div><div><b>Location</b>${esc(p.location)}</div></div>
  <div class="mu"><b>Work:</b> ${esc(p.desc)}<br><b>Hazards:</b> ${esc(p.hazards)}<br><b>Controls:</b> ${esc(p.controls)}</div>
  <div class="mu" style="margin-top:6px">By ${esc(p.byName)} (${esc(p.byId)}) · ${esc(new Date(p.at).toLocaleString())}${p.closedAt?' · Closed '+esc(new Date(p.closedAt).toLocaleString()):''}</div>
- ${mine?`<div class="row" style="margin-top:8px">${o?`<button class="btn sm" data-close="${esc(p.id)}">Close permit</button>`:''}<button class="btn gh sm" data-del="${esc(p.id)}">Delete</button></div>`:''}</div>`}
-async function act(b,t){
- if(t==='del'&&b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Click again to confirm';return}
- try{const r=db.collection('permits').doc(b.dataset.close||b.dataset.del);
-  if(t==='close'){await r.update({status:'Closed',closedAt:new Date().toISOString()});toast('Permit closed')}else{await r.delete();toast('Deleted')}}
- catch(e){toast('Not allowed')}}
+ ${mine&&o?`<div class="row" style="margin-top:8px"><button class="btn sm" data-close="${esc(p.id)}">Close permit</button></div>`:''}</div>`}
+async function act(b){
+ if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Click again to confirm';return}
+ b.disabled=true;try{const r=await call({action:'close',id:me.id,hash:me.h,no:b.dataset.close});toast(r.ok?'Permit closed':(r.msg||'Not allowed'));await load()}catch(e){toast('Cannot reach server')}}
 $('#xl').onclick=()=>{if(!perms||!perms.length)return toast('No permits to export');
  const r=perms.map(p=>({'Permit No':p.no,Department:p.dept,Type:p.type,Status:isOpen(p)?'Open':'Closed',Date:p.date,'Valid From':p.from,'Valid To':p.to,Applicant:p.applicant,'Permit Holder':p.holder,Authoriser:p.authoriser,Location:p.location,'Work Description':p.desc,Hazards:p.hazards,Controls:p.controls,'Submitted By':p.byName+' ('+p.byId+')','Submitted At':p.at,'Closed At':p.closedAt||''}));
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(r),'Permit Register');XLSX.writeFile(wb,'Permit_Register.xlsx')};
 ['q','fs','fd'].forEach(i=>$('#'+i).addEventListener('input',render));
-head();
-if(db)db.collection('permits').orderBy('at','desc').onSnapshot(r=>{perms=r.docs.map(x=>x.data());$('#live').textContent='● Live';render()},e=>{perms=[];$('#live').textContent='Cannot load data (check Firestore rules)';render()});
-else{$('#live').textContent='Firebase blocked on this network'}
+head();load();setInterval(load,45000);
 </script></body></html>
