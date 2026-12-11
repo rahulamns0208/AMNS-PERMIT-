@@ -62,7 +62,7 @@ th{background:var(--red);color:#fff;font-weight:600}tfoot td{font-weight:800}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 /* PASTE the Power Automate HTTP POST URL between the quotes */
-const API='PASTE_YOUR_FLOW_URL_HERE';
+const API='https://script.google.com/macros/s/AKfycbwCK7wYdFd17iGP9ZZlKW3-OW9Z3QkmCMxAzjiG7YbGD67iaAueC1l9p2kouh9qZO9n/exec';
 const DEPT=['CCL','CGL','CRM','ARP','PICKLING','ADMIN','LOGISTIC','SAFETY','UTILITY'];
 const TYPES=['Hot work','Cold work','Confined space','Work at height','Electrical','Excavation','Other'];
 let curDept=null,curSt='',me=null,perms=null,mode='login';
@@ -147,10 +147,10 @@ function card(p){const mine=me&&p.byId===me.id,o=isOpen(p);
  <div class="kv"><div><b>Department</b>${esc(p.dept)}</div><div><b>Date</b>${esc(p.date)}</div><div><b>Valid</b>${esc(p.from)} – ${esc(p.to)}</div><div><b>Applicant</b>${esc(p.applicant)}</div><div><b>Permit holder</b>${esc(p.holder)}</div><div><b>Authoriser</b>${esc(p.authoriser)}</div><div><b>Location</b>${esc(p.location)}</div></div>
  <div class="mu"><b>Work:</b> ${esc(p.desc)}<br><b>Hazards:</b> ${esc(p.hazards)}<br><b>Controls:</b> ${esc(p.controls)}</div>
  <div class="mu" style="margin-top:6px">By ${esc(p.byName)} (${esc(p.byId)}) · ${esc(new Date(p.at).toLocaleString())}${p.closedAt?' · Closed '+esc(new Date(p.closedAt).toLocaleString()):''}</div>
- ${mine&&o?`<div class="row" style="margin-top:8px"><button class="btn sm" data-close="${esc(p.id)}">Close permit</button></div>`:''}</div>`}
+ ${mine?`<div class="row" style="margin-top:8px">${o?`<button class="btn sm" data-st="Closed" data-close="${esc(p.id)}">Close permit</button>`:`<button class="btn gh sm" data-st="Open" data-close="${esc(p.id)}">Reopen permit</button>`}</div>`:''}</div>`}
 async function act(b){
  if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Click again to confirm';return}
- b.disabled=true;try{const r=await call({action:'close',id:me.id,hash:me.h,no:b.dataset.close});toast(r.ok?'Permit closed':(r.msg||'Not allowed'));await load()}catch(e){toast('Cannot reach server')}}
+ b.disabled=true;try{const st=b.dataset.st,r=await call({action:'setstatus',id:me.id,hash:me.h,no:b.dataset.close,status:st});toast(r.ok?(st==='Closed'?'Permit closed':'Permit reopened'):(r.msg||'Not allowed'));await load()}catch(e){toast('Cannot reach server')}}
 $('#xl').onclick=()=>{if(!perms||!perms.length)return toast('No permits to export');
  const r=perms.map(p=>({'Permit No':p.no,Department:p.dept,Type:p.type,Status:isOpen(p)?'Open':'Closed',Date:p.date,'Valid From':p.from,'Valid To':p.to,Applicant:p.applicant,'Permit Holder':p.holder,Authoriser:p.authoriser,Location:p.location,'Work Description':p.desc,Hazards:p.hazards,Controls:p.controls,'Submitted By':p.byName+' ('+p.byId+')','Submitted At':p.at,'Closed At':p.closedAt||''}));
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(r),'Permit Register');XLSX.writeFile(wb,'Permit_Register.xlsx')};
