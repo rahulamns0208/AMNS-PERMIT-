@@ -55,13 +55,11 @@ th{background:var(--red);color:#fff;font-weight:600}tfoot td{font-weight:800}
 <div class="mod" id="m_auth"><div class="box"><div class="tabs"><button id="t_in" class="on">Sign in</button><button id="t_up">Sign up</button></div>
 <div class="hint" id="ftitle" style="margin-bottom:8px"></div>
 <div class="f" id="fn" style="display:none"><label>Full name</label><input id="a_name" autocomplete="name"></div>
-<div class="f" id="fe" style="display:none"><label>Email (for alerts and password reset)</label><input id="a_email" type="email" autocomplete="email"></div>
 <div class="f"><label>Employee ID (numbers only)</label><input id="a_id" inputmode="numeric" maxlength="10" autocomplete="username"></div>
-<div class="f" id="fcode" style="display:none"><label>6-digit code from email</label><input id="a_code" inputmode="numeric" maxlength="6"></div>
-<div class="f" id="fp"><label id="lp">Password</label><input id="a_pw" type="password"></div>
+<div class="f" id="fp"><label>Password</label><input id="a_pw" type="password"></div>
 <div class="f" id="fc" style="display:none"><label>Confirm password</label><input id="a_pw2" type="password"></div>
 <div class="row"><button class="btn" id="go" style="flex:1">Sign in</button><button class="btn gh" data-x="m_auth">Close</button></div>
-<div style="margin-top:8px"><button class="lnk" id="forgot">Forgot password?</button></div><div class="msg" id="msg"></div></div></div>
+<div class="hint" id="forgot" style="margin-top:8px">Forgot your password? Ask your admin to reset it.</div><div class="msg" id="msg"></div></div></div>
 
 <div class="mod" id="m_form"><div class="box" style="max-width:700px"><h2>Submit new permit</h2><div class="g" id="fg"></div>
 <div class="row" style="margin-top:12px"><button class="btn" id="sub">Submit permit</button><button class="btn gh" data-x="m_form">Cancel</button></div></div></div>
@@ -95,62 +93,55 @@ function show(id,on){$('#'+id).classList.toggle('on',on)}
 document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{show(b.dataset.x,false);if(b.dataset.x==='m_dep')curDept=null;if(b.dataset.x==='m_ren'){curRen=null;renNo=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}});
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{curSt=b.dataset.s;fillDept()});
 
-/* ---------- login / signup / forgot ---------- */
-function setMode(m){mode=m;const su=m==='signup',f1=m==='forgot1',f2=m==='forgot2',fo=f1||f2;
- const v=(id,on)=>$('#'+id).style.display=on?'block':'none';
- v('fn',su);v('fe',su);v('fcode',f2);v('fp',!f1);v('fc',su||f2);$('#forgot').style.display=m==='login'?'inline':'none';
+/* ---------- login / signup ---------- */
+function setMode(m){mode=m;const su=m==='signup';
+ $('#fn').style.display=$('#fc').style.display=su?'block':'none';$('#forgot').style.display=su?'none':'block';
  $('#t_in').classList.toggle('on',!su);$('#t_up').classList.toggle('on',su);
- $('#lp').textContent=f2?'New password':'Password';
- $('#go').textContent=su?'Create account':f1?'Send code to my email':f2?'Reset password':'Sign in';
- $('#ftitle').textContent=fo?'Reset your password using the code sent to your registered email.':'';$('#msg').textContent=''}
-$('#t_in').onclick=()=>setMode('login');$('#t_up').onclick=()=>setMode('signup');$('#forgot').onclick=()=>setMode('forgot1');
+ $('#go').textContent=su?'Create account':'Sign in';$('#msg').textContent=''}
+$('#t_in').onclick=()=>setMode('login');$('#t_up').onclick=()=>setMode('signup');
 function openAuth(){setMode('login');show('m_auth',true)}
 $('#go').onclick=async()=>{
  const id=g('a_id'),pw=$('#a_pw').value,m=$('#msg');
  if(!isId(id))return m.textContent='Employee ID must be numbers only (3–10 digits)';
- let name='',email='';
- if(mode==='signup'){name=g('a_name').replace(/["\\]/g,'');email=g('a_email');
+ let name='';
+ if(mode==='signup'){name=g('a_name').replace(/["\\]/g,'');
   if(!name)return m.textContent='Enter your full name';
-  if(!/^\S+@\S+\.\S+$/.test(email))return m.textContent='Enter a valid email';}
- if(mode==='signup'||mode==='forgot2'){
   if(pw.length<6)return m.textContent='Password must be at least 6 characters';
   if(pw!==$('#a_pw2').value)return m.textContent='Passwords do not match'}
- if(mode==='login'&&!pw)return m.textContent='Enter your password';
- if(mode==='forgot2'&&!/^\d{6}$/.test(g('a_code')))return m.textContent='Enter the 6-digit code';
+ else if(!pw)return m.textContent='Enter your password';
  m.textContent='Please wait… (can take a few seconds)';$('#go').disabled=true;
- try{
-  if(mode==='forgot1'){const r=await call({action:'forgot',id});if(r.ok){setMode('forgot2');$('#msg').textContent='Code sent to '+r.masked}else m.textContent=r.msg||'Failed'}
-  else if(mode==='forgot2'){const r=await call({action:'reset',id,code:g('a_code'),hash:await hsh(id,pw)});if(r.ok){setMode('login');$('#msg').textContent='Password changed. Please sign in.'}else m.textContent=r.msg||'Failed'}
-  else{const h=await hsh(id,pw),r=await call(mode==='signup'?{action:'signup',id,name,email,hash:h}:{action:'login',id,hash:h});
-   if(r.ok){me={id,name:r.name||name,email:r.email||email,h};save();head();await load();show('m_auth',false);toast(mode==='signup'?'Account created':'Logged in')}
-   else m.textContent=r.msg||'Failed'}}
+ try{const h=await hsh(id,pw),r=await call(mode==='signup'?{action:'signup',id,name,hash:h}:{action:'login',id,hash:h});
+  if(r.ok){me={id,name:r.name||name,admin:!!r.admin,h};save();head();await load();show('m_auth',false);toast(mode==='signup'?'Account created':'Logged in')}
+  else m.textContent=r.msg||'Failed'}
  catch(e){m.textContent='Cannot reach server: '+e.message}
  $('#go').disabled=false};
 function head(){
- $('#who').innerHTML=me?`<span><b>${esc(me.name)}</b> · ${esc(me.id)}</span>${me.email?'':'<button class="btn gh sm" id="em">Add email for alerts</button>'}<button class="btn gh sm" id="lo">Logout</button>`:'<button class="btn sm" id="li">Login</button>';
- if(me){$('#lo').onclick=()=>{me=null;ren=[];save();head();render()};
-  const e=$('#em');if(e)e.onclick=async()=>{const v=(prompt('Enter your email for alerts and password reset')||'').trim();
-   if(!/^\S+@\S+\.\S+$/.test(v))return toast('Invalid email');
-   try{const r=await call({action:'setemail',id:me.id,hash:me.h,email:v});if(r.ok){me.email=v;save();head();toast('Email saved')}else toast(r.msg||'Failed')}catch(x){toast('Cannot reach server')}}}
- else $('#li').onclick=openAuth}
+ $('#who').innerHTML=me?`<span><b>${esc(me.name)}</b> · ${esc(me.id)}</span><button class="btn gh sm" id="cp">Change password</button>${me.admin?'<button class="btn gh sm" id="ar">Reset a user password</button>':''}<button class="btn gh sm" id="lo">Logout</button>`:'<button class="btn sm" id="li">Login</button>';
+ if(!me){$('#li').onclick=openAuth;return}
+ $('#lo').onclick=()=>{me=null;ren=[];save();head();render()};
+ $('#cp').onclick=async()=>{const a=prompt('New password (minimum 6 characters)');if(!a)return;if(a.length<6)return toast('Password too short');
+  try{const h=await hsh(me.id,a),r=await call({action:'changepw',id:me.id,hash:me.h,newhash:h});if(r.ok){me.h=h;save();toast('Password changed')}else toast(r.msg||'Failed')}catch(e){toast('Cannot reach server')}};
+ const ar=$('#ar');if(ar)ar.onclick=async()=>{const t=(prompt('Employee ID to reset')||'').trim();if(!t)return;if(!isId(t))return toast('ID must be numbers only');
+  const a=prompt('Temporary password for '+t+' (minimum 6 characters)');if(!a)return;if(a.length<6)return toast('Password too short');
+  try{const r=await call({action:'adminreset',id:me.id,hash:me.h,target:t,newhash:await hsh(t,a)});toast(r.ok?'Password reset. Ask the user to login and change it.':(r.msg||'Failed'))}catch(e){toast('Cannot reach server')}};}
 
 /* ---------- submit permit ---------- */
 $('#new').onclick=()=>{if(!me){openAuth();toast('Please login to submit a permit');return}
  const d=new Date().toISOString().slice(0,10);
  const f=(i,l,t,v)=>`<div><label>${l}</label><input id="p_${i}" type="${t||'text'}" value="${esc(v||'')}"></div>`;
  const s=(i,l,a,ph)=>`<div><label>${l}</label><select id="p_${i}">${ph?'<option value="">Select…</option>':''}${a.map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>`;
- const yn=(i,l)=>`<div><label>${l}</label><select id="p_${i}"><option value="">Select…</option><option value="Yes">Yes</option><option value="No">No</option><option value="NA">N/A</option></select></div>`;
+ const yn=(i,l)=>`<label style="display:flex;gap:10px;align-items:center;font-size:14.5px;color:var(--tx);margin:4px 0"><input type="checkbox" id="p_${i}" style="width:20px;height:20px"> ${l}</label>`;
  $('#fg').innerHTML=f('no','Permit no.')+s('dept','Department',DEPT)+s('type','Permit type',TYPES)+s('shift','Shift',SHIFTS)+f('date','Date','date',d)+f('from','Valid from','time')+f('to','Valid to','time')+f('applicant','Applicant')+f('holder','Permit holder')+f('authoriser','Authoriser','text',me.name)+
  '<div class="full"><label>Location / equipment</label><input id="p_location"></div><div class="full"><label>Work description</label><textarea id="p_desc"></textarea></div>'+
- '<div class="full"><h2 style="margin:6px 0 0">Certificates &amp; checklists</h2></div>'+yn('elec','Electrical certificate available?')+yn('wah','Work at height checklist completed?')+yn('loto','LOTO (lock-out / tag-out) applied?')+yn('conf','Confined space entry certificate available?')+
- '<div class="full hint">Electrical, Work at height and Confined space permits need their certificate = Yes. Renewal is due at the Valid-to time, or at shift end if earlier: General 17:30 · A 14:00 · B 22:00 · C 06:00. A closed permit cannot be reopened.</div>';
+ '<div class="full"><h2 style="margin:6px 0 0">Certificates &amp; checklists</h2><div class="hint">Tick what is available / completed.</div>'+yn('elec','Electrical certificate available')+yn('wah','Work at height checklist completed')+yn('loto','LOTO (lock-out / tag-out) applied')+yn('conf','Confined space entry certificate available')+'</div>'+
+ '<div class="full hint">Electrical, Work at height and Confined space permits need their certificate ticked. Renewal is due at the Valid-to time, or at shift end if earlier: General 17:30 · A 14:00 · B 22:00 · C 06:00. A closed permit cannot be reopened.</div>';
  show('m_form',true)};
 $('#sub').onclick=async()=>{
- if(!me)return;const k=['no','dept','type','shift','date','from','to','applicant','holder','authoriser','location','desc','elec','wah','loto','conf'],d={};
- k.forEach(x=>d[x]=g('p_'+x));const miss=k.filter(x=>!d[x]);if(miss.length)return toast('Fill all fields: '+miss.join(', '));
- if(d.type==='Electrical'&&d.elec!=='Yes')return toast('Electrical permit needs the electrical certificate = Yes');
- if(d.type==='Work at height'&&d.wah!=='Yes')return toast('Work at height permit needs the checklist = Yes');
- if(d.type==='Confined space'&&d.conf!=='Yes')return toast('Confined space permit needs the certificate = Yes');
+ if(!me)return;const k=['no','dept','type','shift','date','from','to','applicant','holder','authoriser','location','desc'],d={};
+ k.forEach(x=>d[x]=g('p_'+x));['elec','wah','loto','conf'].forEach(x=>d[x]=$('#p_'+x).checked?'Yes':'No');const miss=k.filter(x=>!d[x]);if(miss.length)return toast('Fill all fields: '+miss.join(', '));
+ if(d.type==='Electrical'&&d.elec!=='Yes')return toast('Tick the electrical certificate for an Electrical permit');
+ if(d.type==='Work at height'&&d.wah!=='Yes')return toast('Tick the work at height checklist for this permit');
+ if(d.type==='Confined space'&&d.conf!=='Yes')return toast('Tick the confined space certificate for this permit');
  d.no=d.no.replace(/[^A-Za-z0-9_-]/g,'-');
  if((perms||[]).some(p=>p.no===d.no))return toast('This permit number already exists');
  const P={PermitNo:d.no,Dept:d.dept,Type:d.type,Shift:d.shift,Date:d.date,From:d.from,To:d.to,Applicant:d.applicant,Holder:d.holder,Authoriser:d.authoriser,Location:d.location,Desc:d.desc,ElecCert:d.elec,WahCert:d.wah,Loto:d.loto,ConfCert:d.conf};
@@ -198,7 +189,7 @@ function bindActs(){
 function fillDept(){if(!curDept)return;const a=(perms||[]).filter(p=>p.dept===curDept),l=a.filter(p=>!curSt||stOf(p)===curSt);
  $('#dt').textContent=curDept+' — '+a.filter(p=>stOf(p)==='Live').length+' live · '+a.filter(p=>stOf(p)==='Due').length+' renewal due · '+a.filter(p=>stOf(p)==='Closed').length+' closed';
  $('#dl').innerHTML=l.map(card).join('')||'<div class="mu">No permits.</div>';bindActs()}
-const yl=v=>v==='NA'?'N/A':(v||'-');
+const yl=v=>v==='Yes'?'✔':'✘';
 function card(p){const mine=me&&p.byId===me.id,s=stOf(p),pr=ren.find(r=>r.PermitNo===p.no&&r.Status==='Pending');
  const bd=s==='Closed'?'<span class="badge">CLOSED</span>':s==='Due'?`<span class="badge d">${p.pending?'RENEWAL PENDING':'RENEWAL DUE'}</span>`:'<span class="badge o">LIVE</span>';
  let btn='';
@@ -222,40 +213,42 @@ async function renCall(action,extra,okMsg){
  try{const r=await call(Object.assign({action,id:me.id,hash:me.h},extra));toast(r.ok?okMsg:(r.msg||'Failed'));if(r.ok)await load();return r}
  catch(e){toast('Cannot reach server')}}
 function drawRen(){
- const b=$('#rb'),t=$('#rt'),old=document.getElementById('c_msg'),keep=old?old.value:'';
+ const b=$('#rb'),t=$('#rt'),ids=['c_msg','a_app','a_hol','a_aut','a_d','a_t'],keep={};
+ ids.forEach(i=>{const e=document.getElementById(i);if(e)keep[i]=e.value});
  if(curRen){
   const r=ren.find(x=>x.RenewalId===curRen);
   if(!r){b.innerHTML='<div class="mu">Loading…</div>';t.textContent='Renewal';return}
   let th=[];try{th=JSON.parse(r.Thread||'[]')}catch(e){}
   const rev=me&&r.ToId===me.id,req=me&&r.ReqById===me.id,pend=r.Status==='Pending';
+  const p=(perms||[]).find(x=>x.no===r.PermitNo)||{};
   t.textContent='Renewal · Permit '+r.PermitNo;
-  b.innerHTML=`<div class="kv"><div><b>Status</b>${esc(r.Status)}</div><div><b>Requested by</b>${esc(r.ReqByName)} (${esc(r.ReqById)})</div><div><b>Reviewer</b>${esc(r.ToName)} (${esc(r.ToId)})</div><div><b>New valid-to</b>${esc(fdt(r.NewValidTo))}</div><div><b>Applicant</b>${esc(r.Applicant)}</div><div><b>Permit holder</b>${esc(r.Holder)}</div><div><b>Authoriser</b>${esc(r.Authoriser)}</div></div>
+  const d0=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+  b.innerHTML=`<div class="kv"><div><b>Status</b>${esc(r.Status)}</div><div><b>Requested by</b>${esc(r.ReqByName)} (${esc(r.ReqById)})</div><div><b>Approver</b>${esc(r.ToName)} (${esc(r.ToId)})</div>${r.NewValidTo?`<div><b>New valid-to</b>${esc(fdt(r.NewValidTo))}</div><div><b>Applicant</b>${esc(r.Applicant)}</div><div><b>Permit holder</b>${esc(r.Holder)}</div><div><b>Authoriser</b>${esc(r.Authoriser)}</div>`:''}</div>
   <div class="chat">${th.map(m=>`<div class="msgb ${me&&m.by===me.id?'me':''}"><b>${esc(m.name)} (${esc(m.by)})</b> <span class="mu">${esc(fdt(m.t))}</span><div>${esc(m.msg)}</div></div>`).join('')}</div>`+
-  (pend&&(rev||req)?`<label>Message</label><textarea id="c_msg"></textarea><div class="row"><button class="btn sm" id="c_send">Send message</button>${rev?'<button class="btn sm" id="c_ok">Approve renewal</button><button class="btn gh sm" id="c_no">Reject</button>':''}${req?'<button class="btn gh sm" id="c_cx">Cancel request</button>':''}</div>`:'<div class="mu">This renewal is '+esc(r.Status)+'.</div>');
-  const c=document.getElementById('c_msg');if(c)c.value=keep;
+  (pend&&(rev||req)?`<label>Message</label><textarea id="c_msg"></textarea><div class="row"><button class="btn gh sm" id="c_send">Send message</button>${req?'<button class="btn gh sm" id="c_cx">Cancel request</button>':''}</div>`:'<div class="mu">This renewal is '+esc(r.Status)+'.</div>')+
+  (pend&&rev?`<div class="card" style="margin:12px 0 0"><h2>Approver: set the renewal details</h2><div class="g"><div><label>Applicant</label><input id="a_app" value="${esc(p.applicant||'')}"></div><div><label>Permit holder</label><input id="a_hol" value="${esc(p.holder||'')}"></div><div><label>Authoriser</label><input id="a_aut" value="${esc(p.authoriser||'')}"></div><div><label>New valid-to date</label><input id="a_d" type="date" value="${d0}"></div><div><label>New valid-to time</label><input id="a_t" type="time"></div></div><div class="row" style="margin-top:10px"><button class="btn sm" id="c_ok">Approve renewal</button><button class="btn gh sm" id="c_no">Reject</button></div></div>`:'');
+  ids.forEach(i=>{const e=document.getElementById(i);if(e&&keep[i]!==undefined)e.value=keep[i]});
   const bt=(id,fn)=>{const e=document.getElementById(id);if(e)e.onclick=fn};
-  const msg=()=>document.getElementById('c_msg').value.trim();
+  const msg=()=>{const e=document.getElementById('c_msg');return e?e.value.trim():''};
   bt('c_send',async()=>{const m=msg();if(!m)return toast('Type a message');const x=await renCall('renew_comment',{rid:r.RenewalId,msg:m},'Message sent');if(x&&x.ok)document.getElementById('c_msg').value=''});
-  bt('c_ok',async()=>{if(confirm('Approve this renewal?')){const x=await renCall('renew_decide',{rid:r.RenewalId,decision:'approve',msg:msg()},'Renewal approved');if(x&&x.ok)drawRen()}});
+  bt('c_ok',async()=>{const v={applicant:g('a_app'),holder:g('a_hol'),authoriser:g('a_aut'),newDate:g('a_d'),newTime:g('a_t')};
+   if(!v.applicant||!v.holder||!v.authoriser||!v.newDate||!v.newTime)return toast('Fill applicant, holder, authoriser and the new valid-to date and time');
+   if(confirm('Approve this renewal?'))renCall('renew_decide',Object.assign({rid:r.RenewalId,decision:'approve',msg:msg()},v),'Renewal approved')});
   bt('c_no',async()=>{if(confirm('Reject this renewal?'))renCall('renew_decide',{rid:r.RenewalId,decision:'reject',msg:msg()},'Renewal rejected')});
   bt('c_cx',async()=>{if(confirm('Cancel this renewal request?'))renCall('renew_cancel',{rid:r.RenewalId},'Request cancelled')});
  }else if(renNo){
   const p=(perms||[]).find(x=>x.no===renNo);if(!p){b.innerHTML='<div class="mu">Permit not found</div>';return}
   t.textContent='Renew permit '+p.no;
-  const d=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
-  b.innerHTML=`<div class="g"><div><label>Permit no.</label><input value="${esc(p.no)}" readonly></div><div><label>Current shift</label><input value="${esc(p.shift)}" readonly></div>
-  <div><label>Applicant</label><input id="r_app" value="${esc(p.applicant)}"></div><div><label>Permit holder</label><input id="r_hol" value="${esc(p.holder)}"></div><div><label>Authoriser</label><input id="r_aut" value="${esc(p.authoriser)}"></div>
-  <div><label>New valid-to date</label><input id="r_d" type="date" value="${d}"></div><div><label>New valid-to time</label><input id="r_t" type="time"></div>
-  <div><label>Send to employee ID (reviewer)</label><input id="r_to" inputmode="numeric" maxlength="10" placeholder="e.g. 123456"></div>
+  b.innerHTML=`<div class="kv"><div><b>Permit no.</b>${esc(p.no)}</div><div><b>Shift</b>${esc(p.shift)}</div><div><b>Expired</b>${esc(fdt(p.until))}</div><div><b>Department</b>${esc(p.dept)}</div></div>
+  <div class="g"><div><label>Send to employee ID (approver)</label><input id="r_to" inputmode="numeric" maxlength="10" placeholder="e.g. 123456"></div>
   <div class="full"><label>Remark</label><textarea id="r_rm"></textarea></div></div>
-  <div class="hint">The request goes to this person. You can both discuss it here, then they approve or reject. The reviewer needs an account.</div>
+  <div class="hint">The approver sets the new applicant, permit holder, authoriser and valid-to time. You can discuss it on the next page. The approver needs an account.</div>
   <div class="row" style="margin-top:10px"><button class="btn" id="r_go">Send renewal request</button></div>`;
   $('#r_go').onclick=async()=>{
-   const to=g('r_to'),v={applicant:g('r_app'),holder:g('r_hol'),authoriser:g('r_aut'),newDate:g('r_d'),newTime:g('r_t'),remark:g('r_rm')};
-   if(!v.applicant||!v.holder||!v.authoriser||!v.newDate||!v.newTime)return toast('Fill applicant, holder, authoriser and valid-to');
-   if(!isId(to))return toast('Reviewer employee ID must be numbers only');
+   const to=g('r_to');
+   if(!isId(to))return toast('Approver employee ID must be numbers only');
    $('#r_go').disabled=true;
-   const x=await renCall('renew_request',Object.assign({no:renNo,toId:to},v),'Renewal request sent');
+   const x=await renCall('renew_request',{no:renNo,toId:to,remark:g('r_rm')},'Renewal request sent');
    if(x&&x.ok){openThread(x.rid)}else $('#r_go').disabled=false}}}
 function route(){const m=location.hash.match(/^#renewal=(\w+)/);if(!m)return;openRid=m[1];if(!me){openAuth();toast('Login to open the renewal');return}if(ren.find(x=>x.RenewalId===openRid)){const r=openRid;openRid=null;openThread(r)}}
 window.addEventListener('hashchange',route);
