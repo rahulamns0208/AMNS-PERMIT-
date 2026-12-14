@@ -93,8 +93,8 @@ th{background:var(--red);color:#fff;font-weight:600}tfoot td{font-weight:800}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const API='https://script.google.com/macros/s/AKfycbwCK7wYdFd17iGP9ZZlKW3-OW9Z3QkmCMxAzjiG7YbGD67iaAueC1l9p2kouh9qZO9n/exec';
-const AREAS={'Rolling Section':['ARP','Pickling','Mill-1','Mill-3','CRSLT1','CRTRM1','CRTRM2','HRSLT1'],'CGL':['CGL-1','CGL-2','N2-H2 GAS PLANT','UK slitter','B&K'],'CCL':['CCL-1','CCL-2','CCL-2 RTO','Workshop','FSL'],'Logistics':['Packing','Loading'],'Utility':['ETP-1','ETP-2','Boiler'],'Stores':['Stores'],'ADMIN':['Admin'],'SAFETY':['Safety']};
-const DEPT=Object.keys(AREAS);
+let AREAS={'Rolling Section':['Pickling','Mill-1','Mill-2','CRSLT1','CRTRM1','CRTRM2','HRSLT1'],'CGL':['CGL-1','CGL-2','UK slitter','B&K'],'CCL':['CCL-1','CCL-2','CCL-2 RTO','Workshop','FSL'],'Logistics':['Packing','Loading'],'Utility':['ETP-1','ETP-2','Boiler'],'Stores':['Stores'],'CRM':['CRM'],'ARP':['ARP'],'ADMIN':['Admin'],'SAFETY':['Safety']};
+let DEPT=Object.keys(AREAS),lastAuto=0;
 const TYPES=['Hot work','Cold work','Confined space','Work at height','Electrical','Excavation','Other'];
 const SHIFTS=['General','A','B','C'];
 let curDept=null,curSt='',me=null,perms=null,ren=[],mode='login',curRen=null,renNo=null,openRid=null;
@@ -192,7 +192,10 @@ async function load(){
  loading=true;$('#live').innerHTML='<span class="spin"></span> Refreshing…';
  try{const [r,m]=await Promise.all([call({action:'list'}),me?call({action:'myrenewals',id:me.id,hash:me.h}).catch(()=>null):null]);
   perms=(r.permits||[]).filter(x=>x.PermitNo).map(norm).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
-  if(m&&m.ok)ren=m.renewals||[];
+  if(r.areas&&r.areas.length){const A={};r.areas.forEach(x=>{(A[x.Dept]=A[x.Dept]||[]).push(x.Area)});AREAS=A;DEPT=Object.keys(A)}
+  $('#t_up').style.display=r.signup===false?'none':'';
+  if(m&&m.ok&&me){ren=m.renewals||[];me.approves=m.approves||[];me.admin=!!m.admin}
+  if(perms.some(p=>stOf(p)==='Due'&&!p.pending)&&Date.now()-lastAuto>90000){lastAuto=Date.now();call({action:'autorenew'}).then(x=>{if(x&&x.created)load()}).catch(()=>{})}
   lastUpd='● Updated '+new Date().toLocaleTimeString()
   const cur={};perms.forEach(p=>cur[p.no]=sig(p));
   if(prevSig){let nw=0,ch=0;perms.forEach(p=>{if(!(p.no in prevSig)){nw++;flash[p.no]=Date.now()}else if(prevSig[p.no]!==cur[p.no]){ch++;flash[p.no]=Date.now()}});
@@ -206,11 +209,11 @@ function render(){
  const all=perms||[],today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
  const live=all.filter(p=>stOf(p)==='Live').length,due=all.filter(p=>stOf(p)==='Due').length,cl=all.filter(p=>stOf(p)==='Closed').length,S=(n,l)=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`;
  $('#ov').innerHTML=perms===null?'':`<div class="stats">${S(all.length,'Permits shown')}${S(live,'Live (valid)')}${S(due,'Renewal due')}${S(cl,'Closed (45 days)')}${S(all.filter(p=>p.date===today).length,'Submitted for today')}</div>`;
- const mineDue=me?all.filter(p=>p.byId===me.id&&stOf(p)==='Due'&&!p.pending):[];
- const wait=me?ren.filter(r=>r.ToId===me.id&&r.Status==='Pending'):[];
+ const mineDue=me?all.filter(p=>p.byId===me.id&&stOf(p)==='Due'):[];
+ const wait=me?ren.filter(r=>r.Status==='Pending'&&String(r.ToId).split(',').includes(me.id)):[];
  let al='';
- if(mineDue.length)al+=`<div class="alert">⚠ <b>${mineDue.length}</b> of your permits expired – send renewal or close: <b>${mineDue.map(p=>esc(p.no)).join(', ')}</b></div>`;
- if(wait.length)al+=`<div class="alert">🔔 <b>${wait.length}</b> renewal request(s) waiting for you: ${wait.map(r=>`<button class="btn sm" data-open="${esc(r.RenewalId)}">${esc(r.PermitNo)} from ${esc(r.ReqByName)}</button>`).join(' ')}</div>`;
+ if(mineDue.length)al+=`<div class="alert">⚠ <b>${mineDue.length}</b> of your permits expired – renewal request goes to the area team automatically (or close them): <b>${mineDue.map(p=>esc(p.no)).join(', ')}</b></div>`;
+ if(wait.length)al+=`<div class="alert">🔔 <b>${wait.length}</b> renewal request(s) waiting for you: ${wait.map(r=>`<button class="btn sm" data-open="${esc(r.RenewalId)}">${esc(r.PermitNo)} · ${esc(r.ReqByName)}</button>`).join(' ')}</div>`;
  $('#alert').innerHTML=al;
  document.title=((mineDue.length+wait.length)?'('+(mineDue.length+wait.length)+') ':'')+'AM/NS India – Work Permit Dashboard';
  const ds=[...new Set([...DEPT,...all.map(p=>p.dept).filter(Boolean)])];
@@ -229,7 +232,6 @@ function drawDet(){const p=(perms||[]).find(x=>x.no===curDet);$('#dtt').textCont
 function bindActs(){
  document.querySelectorAll('.prow').forEach(r=>r.onclick=()=>openDet(r.dataset.p));
  document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
-  if(b.dataset.act==='renew')return openRenew(b.dataset.no);
   if(b.dataset.act==='thread')return openThread(b.dataset.rid);
   act(b)});
  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openThread(b.dataset.open))}
@@ -239,14 +241,15 @@ function fillDept(){if(!curDept)return;const a=(perms||[]).filter(p=>p.dept===cu
 const yl=v=>v==='Yes'?'✔':'✘';
 function card(p){const mine=me&&p.byId===me.id,s=stOf(p),pr=ren.find(r=>r.PermitNo===p.no&&r.Status==='Pending');
  const bd=s==='Closed'?'<span class="badge">CLOSED</span>':s==='Due'?`<span class="badge d">${p.pending?'RENEWAL PENDING':'RENEWAL DUE'}</span>`:'<span class="badge o">LIVE</span>';
+ const canClose=me&&s!=='Closed'&&(mine||me.admin||(me.approves||[]).includes(p.dept+'|'+p.area));
  let btn='';
- if(mine&&s!=='Closed'){btn=`<div class="row" style="margin-top:8px">${s==='Due'&&!p.pending?`<button class="btn sm" data-act="renew" data-no="${esc(p.id)}">Renew permit</button>`:''}${pr?`<button class="btn sm" data-act="thread" data-rid="${esc(pr.RenewalId)}">Open renewal discussion</button>`:''}<button class="btn gh sm" data-act="close" data-no="${esc(p.id)}">Close permit</button></div>`}
- else if(me&&pr&&pr.ToId===me.id){btn=`<div class="row" style="margin-top:8px"><button class="btn sm" data-act="thread" data-rid="${esc(pr.RenewalId)}">Open renewal request</button></div>`}
+ if(me&&s!=='Closed'&&(canClose||pr)){btn=`<div class="row" style="margin-top:8px">${pr?`<button class="btn sm" data-act="thread" data-rid="${esc(pr.RenewalId)}">Open renewal request</button>`:''}${canClose?`<button class="btn gh sm" data-act="close" data-no="${esc(p.id)}">Close permit</button>`:''}</div>`}
+ const info=s==='Due'?`<div class="hint" style="margin-top:6px">${p.pending?'Renewal request sent to the area team. Waiting for approval.':'Renewal request is being created automatically for the area team…'}</div>`:'';
  return `<div class="card${flash[p.no]&&Date.now()-flash[p.no]<5000?' flash':''}"><div class="hd"><div class="no">${esc(p.no)} · ${esc(p.type)}${p.crit==='Yes'?' <span class="badge d" style="background:#e60000;color:#fff">CRITICAL</span>':''}</div>${bd}</div>
  <div class="kv"><div><b>Department</b>${esc(p.dept)}</div><div><b>Area</b>${esc(p.area||'-')}</div><div><b>Shift</b>${esc(p.shift||'-')}</div><div><b>Valid until</b>${esc(fdt(p.until)||'-')}</div><div><b>Renewed</b>${esc(p.renewals||0)} time(s)</div><div><b>Date</b>${esc(p.date)}</div><div><b>Valid</b>${esc(p.from)} – ${esc(p.to)}</div><div><b>Applicant</b>${esc(p.applicant)}</div><div><b>Permit holder</b>${esc(p.holder)}</div><div><b>Authoriser</b>${esc(p.authoriser)}</div><div><b>Location</b>${esc(p.location)}</div></div>
  <div class="mu"><b>Work:</b> ${esc(p.desc)}</div>
  <div class="chips2">Electrical cert: <b>${esc(yl(p.elec))}</b> · Work at height: <b>${esc(yl(p.wah))}</b> · LOTO: <b>${esc(yl(p.loto))}</b> · Confined space: <b>${esc(yl(p.conf))}</b> · Critical activity: <b>${esc(yl(p.crit))}</b></div>
- <div class="mu" style="margin-top:6px">By ${esc(p.byName)} (${esc(p.byId)}) · ${esc(fdt(p.at))}${p.closedAt?' · Closed '+esc(fdt(p.closedAt)):''}</div>${btn}</div>`}
+ <div class="mu" style="margin-top:6px">By ${esc(p.byName)} (${esc(p.byId)}) · ${esc(fdt(p.at))}${p.closedAt?' · Closed '+esc(fdt(p.closedAt)):''}</div>${info}${btn}</div>`}
 async function act(b){
  if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Click again to confirm';return}
  b.disabled=true;
@@ -254,7 +257,6 @@ async function act(b){
  catch(e){toast('Cannot reach server')}}
 
 /* ---------- renewal page ---------- */
-function openRenew(no){renNo=no;curRen=null;drawRen();show('m_ren',true)}
 function openThread(rid){curRen=rid;renNo=null;drawRen();show('m_ren',true)}
 async function renCall(action,extra,okMsg,quick){
  try{const r=await call(Object.assign({action,id:me.id,hash:me.h},extra));toast(r.ok?okMsg:(r.msg||'Failed'));
@@ -267,13 +269,13 @@ function drawRen(){
   const r=ren.find(x=>x.RenewalId===curRen);
   if(!r){b.innerHTML='<div class="mu">Loading…</div>';t.textContent='Renewal';return}
   let th=[];try{th=JSON.parse(r.Thread||'[]')}catch(e){}
-  const rev=me&&r.ToId===me.id,req=me&&r.ReqById===me.id,pend=r.Status==='Pending';
+  const rev=me&&String(r.ToId).split(',').includes(me.id),req=me&&r.ReqById===me.id,pend=r.Status==='Pending';
   const p=(perms||[]).find(x=>x.no===r.PermitNo)||{};
   t.textContent='Renewal · Permit '+r.PermitNo;
   const d0=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
-  b.innerHTML=`<div class="kv"><div><b>Status</b>${esc(r.Status)}</div><div><b>Requested by</b>${esc(r.ReqByName)} (${esc(r.ReqById)})</div><div><b>Approver</b>${esc(r.ToName)} (${esc(r.ToId)})</div>${r.NewValidTo?`<div><b>New valid-to</b>${esc(fdt(r.NewValidTo))}</div><div><b>Applicant</b>${esc(r.Applicant)}</div><div><b>Permit holder</b>${esc(r.Holder)}</div><div><b>Authoriser</b>${esc(r.Authoriser)}</div>`:''}</div>
+  b.innerHTML=`<div class="kv"><div><b>Status</b>${esc(r.Status)}</div><div><b>Permit owner</b>${esc(r.ReqByName)} (${esc(r.ReqById)})</div><div><b>Area team</b>${esc(r.ToName||r.ToId)}</div>${r.DecidedBy?`<div><b>Decided by</b>${esc(r.DecidedBy)}</div>`:''}${r.NewValidTo?`<div><b>New valid-to</b>${esc(fdt(r.NewValidTo))}</div><div><b>Applicant</b>${esc(r.Applicant)}</div><div><b>Permit holder</b>${esc(r.Holder)}</div><div><b>Authoriser</b>${esc(r.Authoriser)}</div>`:''}</div>
   <div class="chat">${th.map(m=>`<div class="msgb ${me&&m.by===me.id?'me':''}"><b>${esc(m.name)} (${esc(m.by)})</b> <span class="mu">${esc(fdt(m.t))}</span><div>${esc(m.msg)}</div></div>`).join('')}</div>`+
-  (pend&&(rev||req)?`<label>Message</label><textarea id="c_msg"></textarea><div class="row"><button class="btn gh sm" id="c_send">Send message</button>${req?'<button class="btn gh sm" id="c_cx">Cancel request</button>':''}</div>`:'<div class="mu">This renewal is '+esc(r.Status)+'.</div>')+
+  (pend&&(rev||req)?`<label>Message</label><textarea id="c_msg"></textarea><div class="row"><button class="btn gh sm" id="c_send">Send message</button></div>`:'<div class="mu">This renewal is '+esc(r.Status)+'.</div>')+
   (pend&&rev?`<div class="card" style="margin:12px 0 0"><h2>Approver: set the renewal details</h2><div class="g"><div><label>Applicant</label><input id="a_app" value="${esc(p.applicant||'')}"></div><div><label>Permit holder</label><input id="a_hol" value="${esc(p.holder||'')}"></div><div><label>Authoriser</label><input id="a_aut" value="${esc(p.authoriser||'')}"></div><div><label>New valid-to date</label><input id="a_d" type="date" value="${d0}"></div><div><label>New valid-to time</label><input id="a_t" type="time"></div></div><div class="row" style="margin-top:10px"><button class="btn sm" id="c_ok">Approve renewal</button><button class="btn gh sm" id="c_no">Reject</button></div></div>`:'');
   ids.forEach(i=>{const e=document.getElementById(i);if(e&&keep[i]!==undefined)e.value=keep[i]});
   const bt=(id,fn)=>{const e=document.getElementById(id);if(e)e.onclick=fn};
@@ -283,21 +285,7 @@ function drawRen(){
    if(!v.applicant||!v.holder||!v.authoriser||!v.newDate||!v.newTime)return toast('Fill applicant, holder, authoriser and the new valid-to date and time');
    if(confirm('Approve this renewal?'))renCall('renew_decide',Object.assign({rid:r.RenewalId,decision:'approve',msg:msg()},v),'Renewal approved')});
   bt('c_no',async()=>{if(confirm('Reject this renewal?'))renCall('renew_decide',{rid:r.RenewalId,decision:'reject',msg:msg()},'Renewal rejected')});
-  bt('c_cx',async()=>{if(confirm('Cancel this renewal request?'))renCall('renew_cancel',{rid:r.RenewalId},'Request cancelled')});
- }else if(renNo){
-  const p=(perms||[]).find(x=>x.no===renNo);if(!p){b.innerHTML='<div class="mu">Permit not found</div>';return}
-  t.textContent='Renew permit '+p.no;
-  b.innerHTML=`<div class="kv"><div><b>Permit no.</b>${esc(p.no)}</div><div><b>Shift</b>${esc(p.shift)}</div><div><b>Expired</b>${esc(fdt(p.until))}</div><div><b>Department</b>${esc(p.dept)}</div></div>
-  <div class="g"><div><label>Send to employee ID (approver)</label><input id="r_to" inputmode="numeric" maxlength="10" placeholder="e.g. 123456"></div>
-  <div class="full"><label>Remark</label><textarea id="r_rm"></textarea></div></div>
-  <div class="hint">The approver sets the new applicant, permit holder, authoriser and valid-to time. You can discuss it on the next page. The approver needs an account.</div>
-  <div class="row" style="margin-top:10px"><button class="btn" id="r_go">Send renewal request</button></div>`;
-  $('#r_go').onclick=async()=>{
-   const to=g('r_to');
-   if(!isId(to))return toast('Approver employee ID must be numbers only');
-   $('#r_go').disabled=true;
-   const x=await renCall('renew_request',{no:renNo,toId:to,remark:g('r_rm')},'Renewal request sent',true);
-   if(x&&x.ok){ren.unshift(x.ren);const p=(perms||[]).find(y=>y.no===renNo);if(p){p.pending=to;if(prevSig)prevSig[p.no]=sig(p);flash[p.no]=Date.now()}openThread(x.rid);render();load()}else $('#r_go').disabled=false}}}
+ }}
 function route(){const m=location.hash.match(/^#renewal=(\w+)/);if(!m)return;openRid=m[1];if(!me){openAuth();toast('Login to open the renewal');return}if(ren.find(x=>x.RenewalId===openRid)){const r=openRid;openRid=null;openThread(r)}}
 window.addEventListener('hashchange',route);
 
